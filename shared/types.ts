@@ -157,6 +157,7 @@ export interface Api {
   createDocument(workspaceDir: string, name: string, content: string): Promise<DocumentMeta>
   renameDocument(path: string, newName: string): Promise<{ newPath: string }>
   deleteDocument(path: string): Promise<void>
+  openPath(path: string): Promise<boolean>
 
   // --- compilation --------------------------------------------------------
   compile(opts: CompileOptions): Promise<CompileResult>

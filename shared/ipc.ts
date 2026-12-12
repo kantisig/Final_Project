@@ -19,6 +19,7 @@ export const IPC = {
   CreateDocument: 'fs:createDocument',
   RenameDocument: 'fs:renameDocument',
   DeleteDocument: 'fs:deleteDocument',
+  OpenPath: 'shell:openPath',
   Compile: 'compiler:compile',
   TestCompiler: 'compiler:test',
   GetSettings: 'settings:get',

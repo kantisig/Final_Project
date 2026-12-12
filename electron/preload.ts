@@ -25,6 +25,7 @@ const api: Api = {
   createDocument: (workspaceDir, name, content) => ipcRenderer.invoke(IPC.CreateDocument, workspaceDir, name, content),
   renameDocument: (path, newName) => ipcRenderer.invoke(IPC.RenameDocument, path, newName),
   deleteDocument: (path) => ipcRenderer.invoke(IPC.DeleteDocument, path),
+  openPath: (path) => ipcRenderer.invoke(IPC.OpenPath, path),
 
   // --- compilation --------------------------------------------------------
   compile: (opts: CompileOptions) => ipcRenderer.invoke(IPC.Compile, opts),

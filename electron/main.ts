@@ -175,6 +175,10 @@ function registerIpcHandlers(): void {
     fsService.renameDocument(docPath, newName)
   )
   ipcMain.handle(IPC.DeleteDocument, (_e, docPath: string) => fsService.deleteDocument(docPath))
+  ipcMain.handle(IPC.OpenPath, async (_e, p: string) => {
+    const err = await shell.openPath(p)
+    return err === ''
+  })
 
   ipcMain.handle(IPC.Compile, (_e, opts: CompileOptions) => compile(opts))
   ipcMain.handle(IPC.TestCompiler, (_e, bin: string) => testCompiler(bin))
