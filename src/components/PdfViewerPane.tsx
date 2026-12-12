@@ -9,6 +9,10 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
 const GAP = 16 // vertical gap between pages, px
 
+function isRenderCancelled(err: unknown): boolean {
+  return err instanceof Error && err.name === 'RenderingCancelledException'
+}
+
 export function PdfViewerPane(): JSX.Element {
   const pdfPath = useAppStore((s) => s.pdfPath)
   const currentPage = useAppStore((s) => s.currentPage)
@@ -24,21 +28,34 @@ export function PdfViewerPane(): JSX.Element {
   const pageCanvasRef = useRef<Record<number, HTMLCanvasElement | null>>({})
   const pageCacheRef = useRef<Map<number, pdfjsLib.PDFPageProxy>>(new Map())
   const renderedRef = useRef<Set<string>>(new Set())
+  const renderTaskRef = useRef<Map<number, pdfjsLib.RenderTask>>(new Map())
   const restoreScrollRef = useRef<number | null>(null)
 
   const [doc, setDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null)
   const [pageDims, setPageDims] = useState<{ w: number; h: number }[]>([])
   const [containerWidth, setContainerWidth] = useState(0)
-  const [scale, setScale] = useState(1.5)
+  const [scale, setScale] = useState(1.0)
   const [fitWidth, setFitWidth] = useState(true)
   const [highlight, setHighlight] = useState<{ page: number; x: number; y: number } | null>(null)
 
-  const effScale = useMemo(() => {
-    if (fitWidth && pageDims.length > 0 && containerWidth > 0) {
-      const maxW = Math.max(...pageDims.map((d) => d.w))
-      return Math.max(0.25, (containerWidth - 32) / maxW)
+  const cancelAllRenders = useCallback((): void => {
+    for (const task of renderTaskRef.current.values()) {
+      try {
+        task.cancel()
+      } catch {
+        /* ignore */
+      }
     }
-    return Math.max(0.25, scale)
+    renderTaskRef.current.clear()
+  }, [])
+
+  const effScale = useMemo(() => {
+    if (fitWidth && pageDims.length > 0 && containerWidth > 100) {
+      const maxW = Math.max(...pageDims.map((d) => d.w))
+      const raw = (containerWidth - 32) / maxW
+      return Number.isFinite(raw) && raw > 0.1 ? raw : 1.0
+    }
+    return Number.isFinite(scale) && scale > 0.1 ? scale : 1.0
   }, [fitWidth, scale, pageDims, containerWidth])
 
   // Load (and reload) the PDF document, preserving scroll position for no-flicker updates.
@@ -46,6 +63,7 @@ export function PdfViewerPane(): JSX.Element {
     let cancelled = false
     pageCacheRef.current.clear()
     renderedRef.current.clear()
+    cancelAllRenders()
     setDoc(null)
     setPageDims([])
     setHighlight(null)
@@ -68,7 +86,7 @@ export function PdfViewerPane(): JSX.Element {
         for (let n = 1; n <= d.numPages; n += 1) {
           const page = await d.getPage(n)
           pageCacheRef.current.set(n, page)
-          const vp = page.getViewport({ scale: 1, rotation: page.rotate || 0 })
+          const vp = page.getViewport({ scale: 1 })
           dims.push({ w: vp.width, h: vp.height })
         }
         if (cancelled) return
@@ -81,14 +99,17 @@ export function PdfViewerPane(): JSX.Element {
     return () => {
       cancelled = true
     }
-  }, [pdfPath, setNumPages])
+  }, [pdfPath, setNumPages, cancelAllRenders])
 
-  // Track container width for fit-width mode.
+  // Track container width for fit-width mode (only update on meaningful changes).
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
+    let lastWidth = 0
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect.width ?? 0
+      if (Math.abs(w - lastWidth) <= 2) return
+      lastWidth = w
       setContainerWidth(w)
     })
     ro.observe(el)
@@ -99,31 +120,52 @@ export function PdfViewerPane(): JSX.Element {
     const page = pageCacheRef.current.get(n)
     const canvas = pageCanvasRef.current[n]
     if (!page || !canvas) return
-    // Guard against a non-positive scale (e.g. before the split pane has been
-    // measured), which would invert the Y-axis and render the page upside down.
-    if (!s || !Number.isFinite(s) || s <= 0) return
-    const safeScale = Math.max(0.25, s)
+    // Strictly positive scale; fall back to 1.0 when the incoming scale is invalid.
+    const safeScale = Number.isFinite(s) && s > 0.1 ? s : 1.0
     const key = `${n}@${Math.round(safeScale * 100)}`
     if (renderedRef.current.has(key)) return
+
+    // Cancel any previous render for this page before starting a new one.
+    const previous = renderTaskRef.current.get(n)
+    if (previous) {
+      try {
+        previous.cancel()
+      } catch {
+        /* ignore */
+      }
+    }
+
     const dpr = window.devicePixelRatio || 1
-    const viewport = page.getViewport({ scale: safeScale, rotation: page.rotate || 0 })
+    const viewport = page.getViewport({ scale: safeScale })
+
+    // Size the canvas (with devicePixelRatio) immediately before rendering only.
     canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
     canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
     canvas.style.width = `${Math.max(1, Math.floor(viewport.width))}px`
     canvas.style.height = `${Math.max(1, Math.floor(viewport.height))}px`
+
     const ctx = canvas.getContext('2d')
     if (!ctx) return
+
+    let task: pdfjsLib.RenderTask | undefined
     try {
-      // Reset the 2D transform before rendering so a stale transform never leaks in.
       ctx.setTransform(1, 0, 0, 1, 0, 0)
-      await page.render({
+      task = page.render({
         canvasContext: ctx,
         viewport,
         transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined
-      }).promise
+      })
+      renderTaskRef.current.set(n, task)
+      await task.promise
       renderedRef.current.add(key)
-    } catch {
-      /* render cancelled (e.g. teardown) */
+    } catch (err) {
+      if (!isRenderCancelled(err)) {
+        console.error(`Failed to render PDF page ${n}`, err)
+      }
+    } finally {
+      if (task && renderTaskRef.current.get(n) === task) {
+        renderTaskRef.current.delete(n)
+      }
     }
   }, [])
 
@@ -149,6 +191,7 @@ export function PdfViewerPane(): JSX.Element {
 
   useEffect(() => {
     if (!doc || pageDims.length === 0 || containerWidth <= 0) return
+    cancelAllRenders()
     renderVisible()
     if (restoreScrollRef.current !== null && containerRef.current) {
       const target = restoreScrollRef.current
@@ -159,7 +202,7 @@ export function PdfViewerPane(): JSX.Element {
         el.scrollTop = Math.max(0, Math.min(target, el.scrollHeight - el.clientHeight))
       })
     }
-  }, [doc, pageDims, effScale, renderVisible, containerWidth])
+  }, [doc, pageDims, effScale, renderVisible, containerWidth, cancelAllRenders])
 
   const onScroll = useCallback((): void => {
     renderVisible()
@@ -219,7 +262,7 @@ export function PdfViewerPane(): JSX.Element {
       setScale((s) => Math.min(s * 1.2, 10))
     } else if (pdfCommand.action === 'zoom-out') {
       setFitWidth(false)
-      setScale((s) => Math.max(s / 1.2, 0.1))
+      setScale((s) => Math.max(s / 1.2, 0.25))
     } else {
       setFitWidth(true)
     }
@@ -267,7 +310,7 @@ export function PdfViewerPane(): JSX.Element {
           title="Zoom out"
           onClick={() => {
             setFitWidth(false)
-            setScale((s) => Math.max(s / 1.2, 0.1))
+            setScale((s) => Math.max(s / 1.2, 0.25))
           }}
           className="rounded p-1 text-gray-600 hover:bg-gray-200 dark:text-gray-300 dark:hover:bg-gray-700"
         >
