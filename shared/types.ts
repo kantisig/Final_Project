@@ -17,6 +17,8 @@ export interface AppSettings {
   defaultEngine: Engine
   fontSize: number
   theme: ThemeName
+  /** Configured workspace directory (empty = use the OS default). */
+  workspaceDir: string
 }
 
 export interface FileNode {
@@ -30,6 +32,27 @@ export interface ProjectInfo {
   dir: string
   tree: FileNode[]
   mainFile: string | null
+}
+
+export interface DocumentMeta {
+  /** Absolute path to the `.tex` file. */
+  path: string
+  /** File name including extension. */
+  name: string
+  /** Path relative to the workspace root. */
+  relativePath: string
+  /** Creation time (ms since epoch). */
+  birthtime: number
+  /** Last modified time (ms since epoch). */
+  mtime: number
+  /** File size in bytes. */
+  size: number
+}
+
+export interface WorkspaceListing {
+  /** The resolved (absolute) workspace directory that was scanned. */
+  workspaceDir: string
+  documents: DocumentMeta[]
 }
 
 export type LogEntryType = 'error' | 'warning' | 'info'
@@ -97,6 +120,7 @@ export type MenuAction =
   | 'new-thai-doc'
   | 'insert-thai-setup'
   | 'toggle-theme'
+  | 'home'
 
 export interface PdfCommand {
   action: 'zoom-in' | 'zoom-out' | 'fit-width'
@@ -128,6 +152,11 @@ export interface Api {
   ensureThaiFonts(projectDir: string): Promise<string[]>
   cleanAuxFiles(projectDir: string): Promise<void>
   getBundledFontsDir(): Promise<string>
+  getDefaultWorkspaceDir(): Promise<string>
+  listDocuments(workspaceDir?: string): Promise<WorkspaceListing>
+  createDocument(workspaceDir: string, name: string, content: string): Promise<DocumentMeta>
+  renameDocument(path: string, newName: string): Promise<{ newPath: string }>
+  deleteDocument(path: string): Promise<void>
 
   // --- compilation --------------------------------------------------------
   compile(opts: CompileOptions): Promise<CompileResult>

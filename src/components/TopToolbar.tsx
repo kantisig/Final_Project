@@ -3,6 +3,7 @@ import {
   Braces,
   ChevronDown,
   FolderOpen,
+  Home,
   Languages,
   Link2,
   Loader2,
@@ -17,7 +18,8 @@ import {
 import { useAppStore } from '../store/useAppStore'
 import { editorController } from '../editor/editorController'
 import type { Engine } from '@shared/types'
-import { cleanAux, doCompile, forwardSyncActive, insertThaiSetup, openProject, toggleTheme } from '../lib/actions'
+import { basename } from '../lib/utils'
+import { cleanAux, doCompile, forwardSyncActive, goHome, insertThaiSetup, openProject, toggleTheme } from '../lib/actions'
 
 const GREEK = [
   'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota', 'kappa',
@@ -59,8 +61,18 @@ export function TopToolbar(): JSX.Element {
   const theme = useAppStore((s) => s.settings.theme)
   const engine = useAppStore((s) => s.settings.defaultEngine)
   const setEngine = useAppStore((s) => s.setEngine)
-  const hasProject = useAppStore((s) => s.projectDir !== null)
+  const view = useAppStore((s) => s.view)
+  const activeFile = useAppStore((s) => s.activeFile)
   const [greekOpen, setGreekOpen] = useState(false)
+
+  // The exact file that will be compiled next (active file, unless it's a
+  // sub-file and a main file is pinned).
+  const targetName = useAppStore((s) => {
+    if (!s.activeFile) return null
+    const content = s.contents[s.activeFile] ?? ''
+    const target = !/\\documentclass/.test(content) && s.mainFile ? s.mainFile : s.activeFile
+    return basename(target)
+  })
 
   const insert = (text: string): void => editorController.insert(text)
 
@@ -68,6 +80,10 @@ export function TopToolbar(): JSX.Element {
     <div className="flex h-11 shrink-0 items-center gap-1 border-b border-gray-200 bg-gray-100 px-2 dark:border-gray-700 dark:bg-gray-800">
       <span className="mr-1 select-none px-2 text-sm font-bold text-blue-600 dark:text-blue-400">LaTeX Studio</span>
 
+      <ToolbarButton title="Home / All Files" onClick={() => void goHome()}>
+        <Home className="h-4 w-4" />
+        Home
+      </ToolbarButton>
       <ToolbarButton title="Open Project" onClick={() => void openProject()}>
         <FolderOpen className="h-4 w-4" />
         Open
@@ -77,7 +93,7 @@ export function TopToolbar(): JSX.Element {
 
       <button
         onClick={() => void doCompile()}
-        disabled={compiling || !hasProject}
+        disabled={compiling || !activeFile || view === 'dashboard'}
         title="Compile (Ctrl+Enter)"
         className="inline-flex h-8 items-center gap-1.5 rounded-md bg-blue-600 px-3 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
       >
@@ -97,6 +113,15 @@ export function TopToolbar(): JSX.Element {
           </option>
         ))}
       </select>
+
+      {targetName && (
+        <span
+          title={`Compilation target: ${targetName}`}
+          className="inline-flex h-6 shrink-0 items-center rounded-full bg-blue-100 px-2.5 text-xs font-medium text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+        >
+          Target: {targetName}
+        </span>
+      )}
 
       <div className="mx-1 h-5 w-px bg-gray-300 dark:bg-gray-600" />
 

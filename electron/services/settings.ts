@@ -7,7 +7,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   binaries: { xelatex: '', lualatex: '', latexmk: '' },
   defaultEngine: 'xelatex',
   fontSize: 14,
-  theme: 'light'
+  theme: 'light',
+  workspaceDir: ''
 }
 
 function settingsPath(): string {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { PanelLeft } from 'lucide-react'
 import { useAppStore } from './store/useAppStore'
 import { TopToolbar } from './components/TopToolbar'
+import { Dashboard } from './components/Dashboard'
 import { Sidebar } from './components/Sidebar'
 import { EditorPane } from './components/EditorPane'
 import { PdfViewerPane } from './components/PdfViewerPane'
@@ -14,6 +15,7 @@ import { editorController } from './editor/editorController'
 import {
   cleanAux,
   doCompile,
+  goHome,
   insertThaiSetup,
   newFile,
   newThaiDoc,
@@ -25,6 +27,7 @@ import type { MenuAction } from '@shared/types'
 
 export default function App(): JSX.Element {
   const theme = useAppStore((s) => s.settings.theme)
+  const view = useAppStore((s) => s.view)
   const sidebarOpen = useAppStore((s) => s.sidebarOpen)
   const toggleSidebar = useAppStore((s) => s.toggleSidebar)
   const logPanelOpen = useAppStore((s) => s.logPanelOpen)
@@ -99,6 +102,9 @@ export default function App(): JSX.Element {
         case 'toggle-theme':
           toggleTheme()
           break
+        case 'home':
+          void goHome()
+          break
       }
     })
     return off
@@ -107,31 +113,35 @@ export default function App(): JSX.Element {
   return (
     <div className="relative flex h-screen flex-col bg-white text-gray-900 dark:bg-gray-900 dark:text-gray-100">
       <TopToolbar />
-      <div className="flex min-h-0 flex-1">
-        {sidebarOpen && (
-          <>
-            <div
-              style={{ width: sidebarWidth }}
-              className="flex shrink-0 flex-col border-r border-gray-200 dark:border-gray-700"
-            >
-              <Sidebar />
-            </div>
-            <ResizeHandle onDrag={(dx) => setSidebarWidth((w) => Math.max(160, Math.min(520, w + dx)))} />
-          </>
-        )}
+      {view === 'dashboard' ? (
+        <Dashboard />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          {sidebarOpen && (
+            <>
+              <div
+                style={{ width: sidebarWidth }}
+                className="flex shrink-0 flex-col border-r border-gray-200 dark:border-gray-700"
+              >
+                <Sidebar />
+              </div>
+              <ResizeHandle onDrag={(dx) => setSidebarWidth((w) => Math.max(160, Math.min(520, w + dx)))} />
+            </>
+          )}
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <EditorPane />
-          {logPanelOpen && <LogPanel />}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <EditorPane />
+            {logPanelOpen && <LogPanel />}
+          </div>
+
+          <ResizeHandle onDrag={(dx) => setPdfWidth((w) => Math.max(300, Math.min(1000, w - dx)))} />
+          <div style={{ width: pdfWidth }} className="flex shrink-0 flex-col border-l border-gray-200 dark:border-gray-700">
+            <PdfViewerPane />
+          </div>
         </div>
+      )}
 
-        <ResizeHandle onDrag={(dx) => setPdfWidth((w) => Math.max(300, Math.min(1000, w - dx)))} />
-        <div style={{ width: pdfWidth }} className="flex shrink-0 flex-col border-l border-gray-200 dark:border-gray-700">
-          <PdfViewerPane />
-        </div>
-      </div>
-
-      {!sidebarOpen && (
+      {view === 'editor' && !sidebarOpen && (
         <button
           onClick={toggleSidebar}
           title="Show sidebar (Ctrl+B)"

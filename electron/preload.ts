@@ -20,6 +20,11 @@ const api: Api = {
   ensureThaiFonts: (projectDir) => ipcRenderer.invoke(IPC.EnsureThaiFonts, projectDir),
   cleanAuxFiles: (projectDir) => ipcRenderer.invoke(IPC.CleanAux, projectDir),
   getBundledFontsDir: () => ipcRenderer.invoke(IPC.GetBundledFontsDir),
+  getDefaultWorkspaceDir: () => ipcRenderer.invoke(IPC.GetDefaultWorkspaceDir),
+  listDocuments: (workspaceDir) => ipcRenderer.invoke(IPC.ListDocuments, workspaceDir),
+  createDocument: (workspaceDir, name, content) => ipcRenderer.invoke(IPC.CreateDocument, workspaceDir, name, content),
+  renameDocument: (path, newName) => ipcRenderer.invoke(IPC.RenameDocument, path, newName),
+  deleteDocument: (path) => ipcRenderer.invoke(IPC.DeleteDocument, path),
 
   // --- compilation --------------------------------------------------------
   compile: (opts: CompileOptions) => ipcRenderer.invoke(IPC.Compile, opts),

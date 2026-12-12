@@ -16,6 +16,7 @@ export function SettingsModal(): JSX.Element | null {
   const setEngine = useAppStore((s) => s.setEngine)
   const setFontSize = useAppStore((s) => s.setFontSize)
   const setTheme = useAppStore((s) => s.setTheme)
+  const setWorkspaceDir = useAppStore((s) => s.setWorkspaceDir)
 
   const [xelatex, setXelatex] = useState('')
   const [lualatex, setLualatex] = useState('')
@@ -23,6 +24,8 @@ export function SettingsModal(): JSX.Element | null {
   const [engine, setEngineLocal] = useState<Engine>('xelatex')
   const [fontSize, setFontSizeLocal] = useState(14)
   const [theme, setThemeLocal] = useState<ThemeName>('light')
+  const [workspaceDir, setWorkspaceDirLocal] = useState('')
+  const [defaultWorkspaceDir, setDefaultWorkspaceDir] = useState('')
   const [tests, setTests] = useState<Record<string, TestState>>({})
 
   useEffect(() => {
@@ -33,7 +36,12 @@ export function SettingsModal(): JSX.Element | null {
       setEngineLocal(settings.defaultEngine)
       setFontSizeLocal(settings.fontSize)
       setThemeLocal(settings.theme)
+      setWorkspaceDirLocal(settings.workspaceDir)
       setTests({})
+      window.api
+        .getDefaultWorkspaceDir()
+        .then(setDefaultWorkspaceDir)
+        .catch(() => setDefaultWorkspaceDir(''))
     }
   }, [open, settings])
 
@@ -50,6 +58,7 @@ export function SettingsModal(): JSX.Element | null {
     setEngine(engine)
     setFontSize(Math.max(8, Math.min(32, Math.round(fontSize) || 14)))
     setTheme(theme)
+    setWorkspaceDir(workspaceDir.trim())
     setOpen(false)
   }
 
@@ -107,6 +116,31 @@ export function SettingsModal(): JSX.Element | null {
               {field('XeLaTeX', xelatex, setXelatex, 'xelatex (from system PATH)', 'xelatex')}
               {field('LuaLaTeX', lualatex, setLualatex, 'lualatex (from system PATH)', 'lualatex')}
               {field('latexmk', latexmk, setLatexmk, 'latexmk (from system PATH)', 'latexmk')}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Workspace</h3>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-gray-700 dark:text-gray-300">Workspace directory</label>
+              <div className="flex gap-2">
+                <input
+                  value={workspaceDir}
+                  onChange={(e) => setWorkspaceDirLocal(e.target.value)}
+                  placeholder={defaultWorkspaceDir || 'Documents\\LaTeX-Workspace'}
+                  className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 font-mono text-xs outline-none focus:border-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
+                />
+                <button
+                  onClick={() => setWorkspaceDirLocal('')}
+                  title="Use the default location"
+                  className="shrink-0 rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                >
+                  Default
+                </button>
+              </div>
+              <p className="text-xs text-gray-400">
+                Leave empty to use the default <code className="font-mono">{defaultWorkspaceDir || 'Documents/LaTeX-Workspace'}</code>.
+              </p>
             </div>
           </div>
 

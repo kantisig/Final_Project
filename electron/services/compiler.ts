@@ -1,4 +1,4 @@
-import { spawn } from 'child_process'
+import { spawn, spawnSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import type { Binaries, CompileOptions, CompileResult, CompilerTestResult, Engine, LogEntry } from '@shared/types'
@@ -8,7 +8,24 @@ function resolveBinary(engine: Engine, binaries: Binaries): string {
   return custom || engine
 }
 
-function buildArgs(engine: Engine, mainName: string): string[] {
+const miKTeXCache = new Map<string, boolean>()
+
+/** Detect MiKTeX (which supports `-aux-directory`; TeX Live does not). Cached per binary path. */
+function isMiKTeX(engine: string): boolean {
+  const cached = miKTeXCache.get(engine)
+  if (cached !== undefined) return cached
+  let result = false
+  try {
+    const r = spawnSync(engine, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 8000 })
+    result = /miktex/i.test((r.stdout || '') + (r.stderr || ''))
+  } catch {
+    result = false
+  }
+  miKTeXCache.set(engine, result)
+  return result
+}
+
+function buildArgs(engine: Engine, mainName: string, binaries: Binaries): string[] {
   if (engine === 'latexmk') {
     // latexmk drives xelatex and isolates output with its own `-outdir` flag.
     return [
@@ -21,7 +38,11 @@ function buildArgs(engine: Engine, mainName: string): string[] {
       mainName
     ]
   }
-  return ['-interaction=nonstopmode', '-synctex=1', '-file-line-error', '-output-directory=.build', mainName]
+  const args = ['-interaction=nonstopmode', '-synctex=1', '-file-line-error', '-output-directory=.build']
+  // MiKTeX additionally supports isolating auxiliary files; TeX Live does not.
+  if (isMiKTeX(resolveBinary(engine, binaries))) args.push('-aux-directory=.build')
+  args.push(mainName)
+  return args
 }
 
 export function compile(opts: CompileOptions): Promise<CompileResult> {
@@ -32,7 +53,7 @@ export function compile(opts: CompileOptions): Promise<CompileResult> {
 
   const mainName = path.basename(opts.mainFile)
   const engine = resolveBinary(opts.engine, opts.binaries)
-  const args = buildArgs(opts.engine, mainName)
+  const args = buildArgs(opts.engine, mainName, opts.binaries)
 
   return new Promise<CompileResult>((resolve) => {
     let child

@@ -4,10 +4,11 @@ An **offline-first desktop LaTeX editor** that combines the modern UX of Overlea
 
 ## Features
 
+- **Home / All Files dashboard** — a landing screen that scans a configurable workspace directory and lists every `.tex` document with its created/modified dates. Create (optionally with the Thai template), open-and-compile, rename, and delete documents (including their `.build/` artifacts).
 - **Modern, resizable split UI** — collapsible file/outline sidebar, multi-tab editor, live PDF preview, bottom diagnostics panel, light/dark themes.
 - **CodeMirror 6 editor** — custom LaTeX syntax highlighting, line numbers, bracket matching, search & replace, undo/redo, auto-close `\begin{…}` environments, LaTeX auto-completion, and drag-and-drop image insertion into `\includegraphics{}`.
 - **First-class Thai support** — bundled TH Sarabun fonts, one-click **Insert Thai Setup** (`fontspec` + `polyglossia`), and a ready-to-compile Thai template.
-- **Clean build management** — compiles into a hidden `.build/` directory, always builds the designated **Main File**, parses errors/warnings with file + line, and one-click aux cleanup.
+- **Clean build management** — compiles into a hidden `.build/` directory, parses errors/warnings with file + line, and one-click aux cleanup. The active `.tex` file is compiled by default (a pinned Main File is only used when editing a sub-file).
 - **PDF viewer** — PDF.js canvas rendering, zoom / fit-width, page tracking, and no-flicker reloads.
 - **SyncTeX** — double-click the PDF to jump to source; Ctrl+Click in the editor (or the **Sync** button) to jump to the PDF.
 - **Selective page printing & export** — print or export any subset of pages (`1-3, 5, 8-10`) via `pdf-lib`.

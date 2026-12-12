@@ -1,10 +1,14 @@
 import { app, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import type { FileNode } from '@shared/types'
+import type { DocumentMeta, FileNode, WorkspaceListing } from '@shared/types'
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.pdf', '.gif', '.svg', '.bmp'])
 const FONT_EXTENSIONS = new Set(['.ttf', '.otf'])
+
+// Strict extension whitelist shown in the File Explorer. Build artifacts and
+// system files are deliberately excluded.
+const DISPLAY_EXTENSIONS = new Set(['.tex', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'])
 
 /** Locate the bundled Thai fonts directory (works in dev and packaged apps). */
 export function getBundledFontsDir(): string {
@@ -39,8 +43,15 @@ export function isFontFile(name: string): boolean {
   return FONT_EXTENSIONS.has(path.extname(name).toLowerCase())
 }
 
-/** Recursively build the project tree, skipping hidden directories. */
-export function buildTree(dir: string): FileNode[] {
+/** True if a file should be shown in the File Explorer. `.pdf` is allowed only inside `assets/`. */
+function isDisplayableFile(name: string, insideAssets: boolean): boolean {
+  const ext = path.extname(name).toLowerCase()
+  if (DISPLAY_EXTENSIONS.has(ext)) return true
+  return ext === '.pdf' && insideAssets
+}
+
+/** Recursively build the project tree, hiding build/system artifacts and dot-directories. */
+export function buildTree(dir: string, insideAssets = false): FileNode[] {
   let entries: fs.Dirent[]
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
@@ -52,8 +63,10 @@ export function buildTree(dir: string): FileNode[] {
     if (entry.name.startsWith('.')) continue // skip .build, .git, node_modules, etc.
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) {
-      nodes.push({ name: entry.name, path: full, type: 'folder', children: buildTree(full) })
+      const childInsideAssets = insideAssets || entry.name.toLowerCase() === 'assets'
+      nodes.push({ name: entry.name, path: full, type: 'folder', children: buildTree(full, childInsideAssets) })
     } else {
+      if (!isDisplayableFile(entry.name, insideAssets)) continue
       nodes.push({ name: entry.name, path: full, type: 'file' })
     }
   }
@@ -163,4 +176,149 @@ export function ensureThaiFonts(projectDir: string): string[] {
 /** Remove the hidden `.build/` directory containing auxiliary + output files. */
 export function cleanAuxFiles(projectDir: string): void {
   fs.rmSync(path.join(projectDir, '.build'), { recursive: true, force: true })
+}
+
+// ---------------------------------------------------------------------------
+// Workspace / document dashboard helpers
+// ---------------------------------------------------------------------------
+
+export function getDefaultWorkspaceDir(): string {
+  return path.join(app.getPath('documents'), 'LaTeX-Workspace')
+}
+
+/** Resolve the workspace directory, falling back to the OS default, and ensure it exists. */
+export function resolveWorkspaceDir(configured?: string): string {
+  const dir = (configured ?? '').trim()
+  const resolved = dir || getDefaultWorkspaceDir()
+  fs.mkdirSync(resolved, { recursive: true })
+  return resolved
+}
+
+/** Strip illegal characters and force a `.tex` extension. */
+function sanitizeTexName(name: string): string {
+  let clean = (name ?? '').trim()
+  if (!clean) clean = 'untitled.tex'
+  clean = clean.replace(/[\\/:*?"<>|]/g, '')
+  if (!/\.tex$/i.test(clean)) clean += '.tex'
+  return clean
+}
+
+function collectTexFiles(dir: string, root: string, out: DocumentMeta[]): void {
+  let entries: fs.Dirent[]
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) continue // skip .build, .git, node_modules, dot-files
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      collectTexFiles(full, root, out)
+    } else if (path.extname(entry.name).toLowerCase() === '.tex') {
+      let stat: fs.Stats
+      try {
+        stat = fs.statSync(full)
+      } catch {
+        continue
+      }
+      out.push({
+        path: full,
+        name: entry.name,
+        relativePath: path.relative(root, full),
+        birthtime: stat.birthtimeMs,
+        mtime: stat.mtimeMs,
+        size: stat.size
+      })
+    }
+  }
+}
+
+/** Scan the workspace for all `.tex` documents, sorted by most recently modified. */
+export function listDocuments(configured?: string): WorkspaceListing {
+  const workspaceDir = resolveWorkspaceDir(configured)
+  const documents: DocumentMeta[] = []
+  collectTexFiles(workspaceDir, workspaceDir, documents)
+  documents.sort((a, b) => b.mtime - a.mtime)
+  return { workspaceDir, documents }
+}
+
+/** Create a new `.tex` document in the workspace, resolving name collisions. */
+export function createDocument(configured: string, name: string, content: string): DocumentMeta {
+  const workspaceDir = resolveWorkspaceDir(configured)
+  const baseName = sanitizeTexName(name)
+  const ext = path.extname(baseName)
+  const stem = path.basename(baseName, ext)
+  let full = path.join(workspaceDir, baseName)
+  let counter = 1
+  while (fs.existsSync(full)) {
+    full = path.join(workspaceDir, `${stem}-${counter}${ext}`)
+    counter += 1
+  }
+  fs.writeFileSync(full, content ?? '', 'utf8')
+  const stat = fs.statSync(full)
+  return {
+    path: full,
+    name: path.basename(full),
+    relativePath: path.relative(workspaceDir, full),
+    birthtime: stat.birthtimeMs,
+    mtime: stat.mtimeMs,
+    size: stat.size
+  }
+}
+
+/** Rename a `.tex` file and its matching `.build/<basename>.*` artifacts. */
+export function renameDocument(oldPath: string, newName: string): { newPath: string } {
+  const dir = path.dirname(oldPath)
+  const cleanName = sanitizeTexName(newName)
+  const newPath = path.join(dir, cleanName)
+  if (oldPath === newPath) return { newPath }
+  if (fs.existsSync(newPath)) {
+    throw new Error(`A file named "${cleanName}" already exists.`)
+  }
+  fs.renameSync(oldPath, newPath)
+
+  const oldBase = path.basename(oldPath, path.extname(oldPath))
+  const newBase = path.basename(newPath, path.extname(newPath))
+  const buildDir = path.join(dir, '.build')
+  if (fs.existsSync(buildDir)) {
+    let artifacts: string[] = []
+    try {
+      artifacts = fs.readdirSync(buildDir)
+    } catch {
+      artifacts = []
+    }
+    for (const file of artifacts) {
+      if (file === oldBase || file.startsWith(`${oldBase}.`)) {
+        const renamed = file === oldBase ? newBase : `${newBase}${file.slice(oldBase.length)}`
+        try {
+          fs.renameSync(path.join(buildDir, file), path.join(buildDir, renamed))
+        } catch {
+          /* ignore individual artifact rename failures */
+        }
+      }
+    }
+  }
+  return { newPath }
+}
+
+/** Delete a `.tex` file and its corresponding `.build/<basename>.*` artifacts. */
+export function deleteDocument(docPath: string): void {
+  const dir = path.dirname(docPath)
+  const base = path.basename(docPath, path.extname(docPath))
+  fs.rmSync(docPath, { force: true })
+
+  const buildDir = path.join(dir, '.build')
+  if (!fs.existsSync(buildDir)) return
+  let artifacts: string[] = []
+  try {
+    artifacts = fs.readdirSync(buildDir)
+  } catch {
+    return
+  }
+  for (const file of artifacts) {
+    if (file === base || file.startsWith(`${base}.`)) {
+      fs.rmSync(path.join(buildDir, file), { recursive: true, force: true })
+    }
+  }
 }

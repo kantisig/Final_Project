@@ -1,11 +1,12 @@
 import { useAppStore } from '../store/useAppStore'
 import { editorController } from '../editor/editorController'
-import { joinPath, basename } from './utils'
+import { joinPath, basename, dirname } from './utils'
 import { THAI_TEMPLATE, hasThaiSetup, insertThaiPreamble } from '../templates/thaiTemplate'
 
 export async function openProject(): Promise<void> {
   const info = await window.api.openProject()
   if (!info) return
+  await saveAllDirty()
   const s = useAppStore.getState()
   s.setProject(info.dir, info.tree, info.mainFile)
   if (info.mainFile) {
@@ -16,6 +17,7 @@ export async function openProject(): Promise<void> {
       /* ignore */
     }
   }
+  useAppStore.getState().showEditor()
 }
 
 export async function saveFile(path: string): Promise<void> {
@@ -31,24 +33,56 @@ export async function saveActive(): Promise<void> {
   if (s.activeFile) await saveFile(s.activeFile)
 }
 
+/** Flush every open dirty buffer to disk (used before navigation that resets the editor). */
+export async function saveAllDirty(): Promise<void> {
+  const s = useAppStore.getState()
+  for (const path of s.openFiles) {
+    if (s.contents[path] !== s.savedContents[path]) {
+      await saveFile(path)
+    }
+  }
+}
+
+/** Flush dirty buffers and return to the Home / All Files dashboard. */
+export async function goHome(): Promise<void> {
+  await saveAllDirty()
+  useAppStore.getState().showDashboard()
+}
+
+export function hasDocumentClass(content: string): boolean {
+  return /\\documentclass/.test(content)
+}
+
+/** Compute which file will be compiled: the active file unless it is a sub-file with a pinned main. */
+export function computeCompileTargetInfo(): { targetFile: string; name: string; projectDir: string } | null {
+  const s = useAppStore.getState()
+  if (!s.activeFile) return null
+  const content = s.contents[s.activeFile] ?? ''
+  const targetFile = !hasDocumentClass(content) && s.mainFile ? s.mainFile : s.activeFile
+  return { targetFile, name: basename(targetFile), projectDir: dirname(targetFile) }
+}
+
 export async function doCompile(): Promise<void> {
-  const initial = useAppStore.getState()
-  if (!initial.projectDir || !initial.mainFile) {
-    initial.showNotice('Open a project and set a main file first.')
+  const st = useAppStore.getState()
+  if (!st.activeFile) {
+    st.showNotice('Open a document to compile.')
     return
   }
-  const projectDir = initial.projectDir
-  const mainFile = initial.mainFile
-  if (initial.activeFile && initial.contents[initial.activeFile] !== initial.savedContents[initial.activeFile]) {
-    await saveFile(initial.activeFile)
+  // 1. Always flush the active editor buffer to disk before invoking the compiler.
+  await saveFile(st.activeFile)
+  // 2. Resolve the compilation target (active .tex file by default).
+  const target = computeCompileTargetInfo()
+  if (!target) {
+    st.showNotice('Nothing to compile.')
+    return
   }
   const s = useAppStore.getState()
   s.setCompiling(true)
   s.setLogTab('problems')
   const result = await window.api.compile({
     engine: s.settings.defaultEngine,
-    mainFile,
-    projectDir,
+    mainFile: target.targetFile,
+    projectDir: target.projectDir,
     binaries: s.settings.binaries
   })
   s.setCompileResult(result)
@@ -60,6 +94,19 @@ export async function doCompile(): Promise<void> {
     s.setLogPanelOpen(true)
     s.showNotice('Compilation failed — see the log panel.')
   }
+}
+
+/** Open a workspace document in the editor and immediately compile its preview. */
+export async function openDocument(path: string): Promise<void> {
+  await saveAllDirty()
+  const projectDir = dirname(path)
+  const tree = await window.api.readTree(projectDir)
+  const st = useAppStore.getState()
+  st.setProject(projectDir, tree, path)
+  const content = await window.api.readFile(path)
+  useAppStore.getState().openFile(path, content)
+  useAppStore.getState().showEditor()
+  await doCompile()
 }
 
 export async function cleanAux(): Promise<void> {
@@ -91,6 +138,7 @@ export async function newFile(): Promise<void> {
   const st = useAppStore.getState()
   st.setTree(tree)
   st.openFile(p, '')
+  st.showEditor()
 }
 
 export async function newThaiDoc(): Promise<void> {
@@ -110,6 +158,7 @@ export async function newThaiDoc(): Promise<void> {
   }
   const content = await window.api.readFile(p)
   useAppStore.getState().openFile(p, content)
+  useAppStore.getState().showEditor()
 }
 
 export async function insertThaiSetup(): Promise<void> {
@@ -155,6 +204,7 @@ export function toggleTheme(): void {
 
 export function defaultExportName(): string {
   const s = useAppStore.getState()
-  const base = s.mainFile ? basename(s.mainFile).replace(/\.tex$/i, '') : 'document'
-  return `${base}-pages.pdf`
+  const target = computeCompileTargetInfo()
+  const base = target ? target.name : basename(s.mainFile ?? 'document')
+  return `${base.replace(/\.tex$/i, '')}-pages.pdf`
 }

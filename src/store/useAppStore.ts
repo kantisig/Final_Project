@@ -20,7 +20,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   binaries: { xelatex: '', lualatex: '', latexmk: '' },
   defaultEngine: 'xelatex',
   fontSize: 14,
-  theme: 'light'
+  theme: 'light',
+  workspaceDir: ''
 }
 
 function collectAssets(tree: FileNode[]): string[] {
@@ -66,6 +67,7 @@ interface AppState {
   numPages: number
 
   // ui
+  view: 'dashboard' | 'editor'
   sidebarTab: 'files' | 'outline'
   sidebarOpen: boolean
   logPanelOpen: boolean
@@ -88,6 +90,9 @@ interface AppState {
   setEngine(engine: Engine): void
   setFontSize(fontSize: number): void
   setBinaries(binaries: Binaries): void
+  setWorkspaceDir(workspaceDir: string): void
+  showDashboard(): void
+  showEditor(): void
   openFile(path: string, content: string): void
   openFileAndScroll(path: string, line: number): Promise<void>
   closeFile(path: string): void
@@ -141,6 +146,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   currentPage: 1,
   numPages: 0,
 
+  view: 'dashboard',
   sidebarTab: 'files',
   sidebarOpen: true,
   logPanelOpen: false,
@@ -200,8 +206,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
     persist(settings)
   },
 
+  setWorkspaceDir: (workspaceDir) => {
+    const settings = { ...get().settings, workspaceDir }
+    set({ settings })
+    persist(settings)
+  },
+
+  showDashboard: () => set({ view: 'dashboard' }),
+  showEditor: () => set({ view: 'editor' }),
+
   openFile: (path, content) => {
     const s = get()
+    const changedActive = s.activeFile !== path
     if (!s.openFiles.includes(path)) {
       set({
         openFiles: [...s.openFiles, path],
@@ -209,7 +225,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
         savedContents: { ...s.savedContents, [path]: content }
       })
     }
-    set({ activeFile: path })
+    set(
+      changedActive
+        ? { activeFile: path, pdfPath: null, compileResult: null, numPages: 0, currentPage: 1 }
+        : { activeFile: path }
+    )
   },
 
   openFileAndScroll: async (path, line) => {
@@ -226,9 +246,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
         return
       }
     }
+    const changedActive = get().activeFile !== path
     set({
       activeFile: path,
-      scrollRequest: { path, line, seq: Date.now() + Math.random() }
+      scrollRequest: { path, line, seq: Date.now() + Math.random() },
+      ...(changedActive ? { pdfPath: null, compileResult: null, numPages: 0, currentPage: 1 } : {})
     })
   },
 
@@ -242,13 +264,23 @@ export const useAppStore = create<AppState>()((set, get) => ({
     delete contents[path]
     delete savedContents[path]
     let activeFile = s.activeFile
+    let changedActive = false
     if (activeFile === path) {
       activeFile = openFiles[Math.max(0, idx - 1)] ?? openFiles[0] ?? null
+      changedActive = true
     }
-    set({ openFiles, contents, savedContents, activeFile })
+    set(
+      changedActive
+        ? { openFiles, contents, savedContents, activeFile, pdfPath: null, compileResult: null, numPages: 0, currentPage: 1 }
+        : { openFiles, contents, savedContents, activeFile }
+    )
   },
 
-  setActiveFile: (path) => set({ activeFile: path }),
+  setActiveFile: (path) => {
+    const s = get()
+    if (s.activeFile === path) return
+    set({ activeFile: path, pdfPath: null, compileResult: null, numPages: 0, currentPage: 1 })
+  },
 
   updateContent: (path, content) => set({ contents: { ...get().contents, [path]: content } }),
 

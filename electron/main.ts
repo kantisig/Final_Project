@@ -79,6 +79,8 @@ function buildMenu(): void {
     {
       label: 'File',
       submenu: [
+        { label: 'Home / All Files', accelerator: 'CmdOrCtrl+Shift+H', click: () => sendMenuAction('home') },
+        { type: 'separator' },
         { label: 'Open Project…', accelerator: 'CmdOrCtrl+O', click: () => sendMenuAction('open-project') },
         { label: 'New File', accelerator: 'CmdOrCtrl+N', click: () => sendMenuAction('new-file') },
         { type: 'separator' },
@@ -164,6 +166,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.EnsureThaiFonts, (_e, d: string) => fsService.ensureThaiFonts(d))
   ipcMain.handle(IPC.CleanAux, (_e, d: string) => fsService.cleanAuxFiles(d))
   ipcMain.handle(IPC.GetBundledFontsDir, () => fsService.getBundledFontsDir())
+  ipcMain.handle(IPC.GetDefaultWorkspaceDir, () => fsService.getDefaultWorkspaceDir())
+  ipcMain.handle(IPC.ListDocuments, (_e, workspaceDir?: string) => fsService.listDocuments(workspaceDir))
+  ipcMain.handle(IPC.CreateDocument, (_e, workspaceDir: string, name: string, content: string) =>
+    fsService.createDocument(workspaceDir, name, content)
+  )
+  ipcMain.handle(IPC.RenameDocument, (_e, docPath: string, newName: string) =>
+    fsService.renameDocument(docPath, newName)
+  )
+  ipcMain.handle(IPC.DeleteDocument, (_e, docPath: string) => fsService.deleteDocument(docPath))
 
   ipcMain.handle(IPC.Compile, (_e, opts: CompileOptions) => compile(opts))
   ipcMain.handle(IPC.TestCompiler, (_e, bin: string) => testCompiler(bin))
