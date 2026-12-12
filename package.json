@@ -13,7 +13,8 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "dist": "electron-vite build && electron-builder"
+    "dist": "electron-vite build && electron-builder",
+    "build:win": "electron-vite build && electron-builder --win"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.16.0",
@@ -51,7 +52,8 @@
       "output": "release"
     },
     "files": [
-      "out/**/*"
+      "out/**/*",
+      "node_modules/**/*"
     ],
     "extraResources": [
       {
@@ -60,7 +62,11 @@
       }
     ],
     "win": {
-      "target": "nsis"
+      "target": [
+        "nsis",
+        "dir"
+      ],
+      "signAndEditExecutable": false
     },
     "mac": {
       "target": "dmg"
