@@ -7,7 +7,7 @@ export function TikzMenu(): JSX.Element {
   const [open, setOpen] = useState(false)
 
   const insert = (code: string): void => {
-    editorController.insertSnippetWithPreamble(code, '\\usepackage{tikz}', code.length)
+    editorController.insertSnippetWithPreamble(code, { kind: 'tikz' }, code.length)
     setOpen(false)
   }
 

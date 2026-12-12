@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, Check, Copy, Maximize2, Minimize2, X } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import type { LogEntry } from '@shared/types'
@@ -83,6 +83,7 @@ export function LogPanel(): JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [height, setHeight] = useState<number>(() => loadHeight())
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
+  const [errorsOnly, setErrorsOnly] = useState(false)
 
   useEffect(() => {
     try {
@@ -92,7 +93,13 @@ export function LogPanel(): JSX.Element {
     }
   }, [height])
 
-  const problems = compileResult?.log.filter((e) => e.type !== 'info') ?? []
+  // Sort fatal `!` errors above warnings, and optionally hide warnings entirely.
+  const problems = useMemo(() => {
+    const list = (compileResult?.log ?? [])
+      .filter((e) => e.type !== 'info')
+      .sort((a, b) => (a.type === b.type ? 0 : a.type === 'error' ? -1 : 1))
+    return errorsOnly ? list.filter((e) => e.type === 'error') : list
+  }, [compileResult, errorsOnly])
   const isExpanded = height >= 300
 
   const toggleExpand = (): void => setHeight((h) => (h >= 300 ? 160 : 420))
@@ -166,6 +173,17 @@ export function LogPanel(): JSX.Element {
         >
           Raw Log
         </button>
+        <button
+          onClick={() => setErrorsOnly((v) => !v)}
+          title={errorsOnly ? 'Show all problems' : 'Show only fatal errors (hide warnings)'}
+          className={`rounded-full px-2 py-0.5 text-xs font-medium transition-colors ${
+            errorsOnly
+              ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+              : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'
+          }`}
+        >
+          Errors Only
+        </button>
         <div className="flex-1" />
         {compileResult && <span className="text-xs text-gray-400">{compileResult.durationMs} ms</span>}
         <button
@@ -188,7 +206,11 @@ export function LogPanel(): JSX.Element {
         {logTab === 'problems' ? (
           problems.length === 0 ? (
             <div className="px-4 py-6 text-center text-xs text-gray-400">
-              {compileResult ? 'No errors or warnings detected. 🎉' : 'Compile the document to see diagnostics here.'}
+              {compileResult
+                ? errorsOnly
+                  ? 'No errors detected. ✓'
+                  : 'No errors or warnings detected. 🎉'
+                : 'Compile the document to see diagnostics here.'}
             </div>
           ) : (
             problems.map((p, i) => (

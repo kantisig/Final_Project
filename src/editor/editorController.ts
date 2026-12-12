@@ -1,6 +1,6 @@
 import { EditorView } from '@codemirror/view'
 import { redo, undo } from '@codemirror/commands'
-import { findPackageInsertion } from '../lib/preamble'
+import { findPackageInsertion, findTikzInsertion } from '../lib/preamble'
 
 /**
  * A tiny imperative bridge so non-editor UI (toolbar, sidebar, log panel,
@@ -55,11 +55,15 @@ class EditorController {
   }
 
   /**
-   * Insert a snippet at the cursor, auto-injecting a `\usepackage{...}` line
-   * just before `\begin{document}` when the package is missing (single
-   * atomic transaction, so undo works correctly and cursor position is kept).
+   * Insert a snippet at the cursor, auto-injecting preamble setup before the
+   * document body when it is missing (single atomic transaction, so undo works
+   * correctly and the cursor position is preserved).
    */
-  insertSnippetWithPreamble(snippet: string, packageLine: string, cursorOffset: number): void {
+  insertSnippetWithPreamble(
+    snippet: string,
+    preamble: { kind: 'package'; line: string } | { kind: 'tikz' },
+    cursorOffset: number
+  ): void {
     const view = this.view
     if (!view) return
     const doc = view.state.doc.toString()
@@ -69,7 +73,7 @@ class EditorController {
     const changes: { from: number; to: number; insert: string }[] = []
     let preambleBeforeCursor = 0
 
-    const insertion = findPackageInsertion(doc, packageLine)
+    const insertion = preamble.kind === 'tikz' ? findTikzInsertion(doc) : findPackageInsertion(doc, preamble.line)
     if (insertion) {
       changes.push({ from: insertion.from, to: insertion.from, insert: insertion.insert })
       if (insertion.from <= from) preambleBeforeCursor = insertion.insert.length

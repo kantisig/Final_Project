@@ -40,7 +40,7 @@ export function MatrixBuilder(): JSX.Element {
     const env = BRACKETS.find((b) => b.value === bracket)?.env ?? 'pmatrix'
     const snippet = buildMatrix(env, rows, cols)
     const cursorOffset = Math.max(0, snippet.indexOf('a_{11}'))
-    editorController.insertSnippetWithPreamble(snippet, '\\usepackage{amsmath}', cursorOffset)
+    editorController.insertSnippetWithPreamble(snippet, { kind: 'package', line: '\\usepackage{amsmath}' }, cursorOffset)
     setOpen(false)
     setHover(null)
   }

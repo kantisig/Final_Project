@@ -201,7 +201,13 @@ export function TopToolbar(): JSX.Element {
         </>
       )}
 
-      <div className="flex-1" />
+      <div className="flex-1 overflow-hidden px-2">
+        {compiling && (
+          <span className="truncate text-xs text-gray-500 dark:text-gray-400">
+            Compiling (installing missing packages if needed)…
+          </span>
+        )}
+      </div>
 
       <ToolbarButton title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme}>
         {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}

@@ -26,22 +26,19 @@ function isMiKTeX(engine: string): boolean {
 }
 
 function buildArgs(engine: Engine, mainName: string, binaries: Binaries): string[] {
+  const binary = resolveBinary(engine, binaries)
+  const miktex = isMiKTeX(binary)
   if (engine === 'latexmk') {
     // latexmk drives xelatex and isolates output with its own `-outdir` flag.
-    return [
-      '-synctex=1',
-      '-interaction=nonstopmode',
-      '-file-line-error',
-      '-pdf',
-      '-xelatex',
-      '-outdir=.build',
-      mainName
-    ]
+    const args = ['-synctex=1', '-interaction=nonstopmode', '-file-line-error', '-pdf', '-xelatex']
+    if (miktex) args.push('--enable-installer')
+    args.push('-outdir=.build', mainName)
+    return args
   }
-  const args = ['-interaction=nonstopmode', '-synctex=1', '-file-line-error', '-output-directory=.build']
-  // MiKTeX additionally supports isolating auxiliary files; TeX Live does not.
-  if (isMiKTeX(resolveBinary(engine, binaries))) args.push('-aux-directory=.build')
-  args.push(mainName)
+  const args = ['-interaction=nonstopmode', '-synctex=1', '-file-line-error']
+  // MiKTeX: enable on-the-fly package installation and isolate auxiliary files.
+  if (miktex) args.push('--enable-installer', '-aux-directory=.build')
+  args.push('-output-directory=.build', mainName)
   return args
 }
 
@@ -58,9 +55,15 @@ export function compile(opts: CompileOptions): Promise<CompileResult> {
   const args = buildArgs(opts.engine, mainName, opts.binaries)
 
   return new Promise<CompileResult>((resolve) => {
-    let child
+    let child: ReturnType<typeof spawn>
     try {
-      child = spawn(engine, args, { cwd: projectDir, windowsHide: true })
+      child = spawn(engine, args, {
+        cwd: projectDir,
+        windowsHide: true,
+        // Allow MiKTeX to auto-download missing packages (e.g. xcolor, pgf)
+        // without hanging in `-interaction=nonstopmode`.
+        env: { ...process.env, MIKTEX_AUTOINSTALL: '1' }
+      })
     } catch (err) {
       const rawLog = `Failed to start "${engine}": ${(err as Error).message}`
       resolve({
@@ -76,12 +79,34 @@ export function compile(opts: CompileOptions): Promise<CompileResult> {
 
     let stdout = ''
     let stderr = ''
+    let settled = false
+    let timedOut = false
+    let timer: NodeJS.Timeout | null = null
+
+    const finish = (result: CompileResult): void => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      resolve(result)
+    }
+
+    // 60s timeout so first-time package downloads are not killed mid-install.
+    timer = setTimeout(() => {
+      if (settled) return
+      timedOut = true
+      try {
+        child.kill()
+      } catch {
+        /* ignore */
+      }
+    }, 60000)
+
     child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()))
     child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()))
 
     child.on('error', (err: Error) => {
       const rawLog = `Failed to spawn "${engine}": ${err.message}. Make sure a TeX distribution (TeX Live / MiKTeX) is installed and on your PATH, or configure a custom binary path in Settings.`
-      resolve({
+      finish({
         success: false,
         pdfPath: undefined,
         log: [{ type: 'error', message: rawLog, raw: rawLog }],
@@ -95,16 +120,30 @@ export function compile(opts: CompileOptions): Promise<CompileResult> {
       const logName = mainName.replace(/\.tex$/i, '.log')
       const logPath = path.join(buildDir, logName)
       const logContent = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : ''
-      const rawLog = [stdout, stderr, logContent ? `\n--- ${logName} ---\n${logContent}` : '']
+      const baseRaw = [stdout, stderr, logContent ? `\n--- ${logName} ---\n${logContent}` : '']
         .filter((s) => s.trim())
         .join('\n')
+
+      if (timedOut) {
+        const rawLog = `${baseRaw}\n\nCompilation timed out after 60 seconds. A missing package may still be downloading.`.trim()
+        finish({
+          success: false,
+          pdfPath: undefined,
+          log: [{ type: 'error', message: 'Compilation timed out after 60 seconds (a missing package may still be downloading).', raw: rawLog }],
+          rawLog,
+          durationMs: Date.now() - started,
+          exitCode: code
+        })
+        return
+      }
+
       const pdfPath = path.join(buildDir, mainName.replace(/\.tex$/i, '.pdf'))
       const success = code === 0 && fs.existsSync(pdfPath)
-      resolve({
+      finish({
         success,
         pdfPath: success ? pdfPath : undefined,
         log: parseLog(stdout + '\n' + stderr, logContent, projectDir),
-        rawLog,
+        rawLog: baseRaw,
         durationMs: Date.now() - started,
         exitCode: code
       })
