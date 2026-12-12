@@ -76,6 +76,12 @@ export async function doCompile(): Promise<void> {
     st.showNotice('Nothing to compile.')
     return
   }
+  // Self-heal: if the target references `assets/fonts/`, make sure the bundled
+  // Thai fonts are copied next to it before compiling.
+  const targetContent = useAppStore.getState().contents[target.targetFile] ?? ''
+  if (/\bassets\/fonts\b/.test(targetContent)) {
+    await window.api.ensureThaiFonts(target.projectDir)
+  }
   const s = useAppStore.getState()
   s.setCompiling(true)
   s.setLogTab('problems')

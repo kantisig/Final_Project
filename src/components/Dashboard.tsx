@@ -128,6 +128,10 @@ export function Dashboard(): JSX.Element {
     try {
       const content = newThai ? THAI_TEMPLATE : BASIC_TEMPLATE
       const doc = await window.api.createDocument(workspaceDirSetting, name, content)
+      // Copy bundled Thai fonts next to the new document so `./assets/fonts/` resolves.
+      if (newThai) {
+        await window.api.ensureThaiFonts(dirname(doc.path))
+      }
       setShowNew(false)
       setNewName('')
       setNewThai(false)
