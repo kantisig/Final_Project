@@ -214,6 +214,7 @@ function registerIpcHandlers(): void {
     fsService.renameDocument(docPath, newName)
   )
   ipcMain.handle(IPC.DeleteDocument, (_e, docPath: string) => fsService.deleteDocument(docPath))
+  ipcMain.handle(IPC.DuplicateFile, (_e, filePath: string) => fsService.duplicateFile(filePath))
   ipcMain.handle(IPC.OpenPath, async (_e, p: string) => {
     const err = await shell.openPath(p)
     return err === ''

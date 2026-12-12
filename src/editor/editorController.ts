@@ -1,5 +1,6 @@
 import { EditorView } from '@codemirror/view'
 import { redo, undo } from '@codemirror/commands'
+import { findPackageInsertion } from '../lib/preamble'
 
 /**
  * A tiny imperative bridge so non-editor UI (toolbar, sidebar, log panel,
@@ -50,6 +51,34 @@ class EditorController {
     const view = this.view
     if (!view) return
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })
+    view.focus()
+  }
+
+  /**
+   * Insert a snippet at the cursor, auto-injecting a `\usepackage{...}` line
+   * just before `\begin{document}` when the package is missing (single
+   * atomic transaction, so undo works correctly and cursor position is kept).
+   */
+  insertSnippetWithPreamble(snippet: string, packageLine: string, cursorOffset: number): void {
+    const view = this.view
+    if (!view) return
+    const doc = view.state.doc.toString()
+    const from = view.state.selection.main.from
+    const to = view.state.selection.main.to
+
+    const changes: { from: number; to: number; insert: string }[] = []
+    let preambleBeforeCursor = 0
+
+    const insertion = findPackageInsertion(doc, packageLine)
+    if (insertion) {
+      changes.push({ from: insertion.from, to: insertion.from, insert: insertion.insert })
+      if (insertion.from <= from) preambleBeforeCursor = insertion.insert.length
+    }
+
+    changes.push({ from, to, insert: snippet })
+
+    const anchor = from + preambleBeforeCursor + cursorOffset
+    view.dispatch({ changes, selection: { anchor }, userEvent: 'input' })
     view.focus()
   }
 

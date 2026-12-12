@@ -157,6 +157,7 @@ export interface Api {
   createDocument(workspaceDir: string, name: string, content: string): Promise<DocumentMeta>
   renameDocument(path: string, newName: string): Promise<{ newPath: string }>
   deleteDocument(path: string): Promise<void>
+  duplicateFile(filePath: string): Promise<string>
   openPath(path: string): Promise<boolean>
   chooseWorkspaceDir(): Promise<string | null>
   watchWorkspace(dir?: string): Promise<boolean>

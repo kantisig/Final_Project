@@ -322,3 +322,23 @@ export function deleteDocument(docPath: string): void {
     }
   }
 }
+
+/**
+ * Duplicate a `.tex` file with a unique non-overwriting name in the same
+ * directory (e.g. `วงกลม_copy.tex`, then `วงกลม_copy2.tex`, …). Returns the
+ * new file's absolute path. UTF-8 content is copied byte-for-byte.
+ */
+export function duplicateFile(srcPath: string): string {
+  const dir = path.dirname(srcPath)
+  const ext = path.extname(srcPath)
+  const base = path.basename(srcPath, ext)
+  let counter = 1
+  let dest: string
+  do {
+    const name = counter === 1 ? `${base}_copy${ext}` : `${base}_copy${counter}${ext}`
+    dest = path.join(dir, name)
+    counter += 1
+  } while (fs.existsSync(dest))
+  fs.copyFileSync(srcPath, dest)
+  return dest
+}

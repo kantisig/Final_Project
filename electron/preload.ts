@@ -25,6 +25,7 @@ const api: Api = {
   createDocument: (workspaceDir, name, content) => ipcRenderer.invoke(IPC.CreateDocument, workspaceDir, name, content),
   renameDocument: (path, newName) => ipcRenderer.invoke(IPC.RenameDocument, path, newName),
   deleteDocument: (path) => ipcRenderer.invoke(IPC.DeleteDocument, path),
+  duplicateFile: (filePath) => ipcRenderer.invoke(IPC.DuplicateFile, filePath),
   openPath: (path) => ipcRenderer.invoke(IPC.OpenPath, path),
   chooseWorkspaceDir: () => ipcRenderer.invoke(IPC.ChooseWorkspaceDir),
   watchWorkspace: (dir) => ipcRenderer.invoke(IPC.WatchWorkspace, dir),

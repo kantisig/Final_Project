@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import {
   ArrowLeft,
-  Braces,
   ChevronDown,
   FolderOpen,
   Home,
@@ -21,6 +20,8 @@ import { editorController } from '../editor/editorController'
 import type { Engine } from '@shared/types'
 import { basename } from '../lib/utils'
 import { cleanAux, doCompile, forwardSyncActive, goHome, insertThaiSetup, openProject, toggleTheme } from '../lib/actions'
+import { MatrixBuilder } from './MatrixBuilder'
+import { TikzMenu } from './TikzMenu'
 
 const GREEK = [
   'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota', 'kappa',
@@ -150,9 +151,7 @@ export function TopToolbar(): JSX.Element {
           <ToolbarButton title="Equation environment" onClick={() => insert('\\begin{equation}\n\t\n\\end{equation}')}>
             <Sigma className="h-4 w-4" />
           </ToolbarButton>
-          <ToolbarButton title="pmatrix environment" onClick={() => insert('\\begin{pmatrix}\n\t\n\\end{pmatrix}')}>
-            <Braces className="h-4 w-4" />
-          </ToolbarButton>
+          <MatrixBuilder />
           <ToolbarButton title="Table environment" onClick={() => insert('\\begin{table}[h]\n\t\\centering\n\t\\begin{tabular}{lcr}\n\t\t\n\t\\end{tabular}\n\t\\caption{}\n\\end{table}')}>
             <Table2 className="h-4 w-4" />
           </ToolbarButton>
@@ -182,6 +181,8 @@ export function TopToolbar(): JSX.Element {
               </>
             )}
           </div>
+
+          <TikzMenu />
 
           <div className="mx-1 h-5 w-px bg-gray-300 dark:bg-gray-600" />
 

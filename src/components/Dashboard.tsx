@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Copy,
   FilePlus,
   FileText,
   Folder,
@@ -170,6 +171,18 @@ export function Dashboard(): JSX.Element {
       const st = useAppStore.getState()
       st.closeFile(doc.path)
       if (st.projectDir) st.setTree(await window.api.readTree(st.projectDir))
+      await refresh()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleDuplicate = async (doc: DocumentMeta): Promise<void> => {
+    setBusy(true)
+    try {
+      await window.api.duplicateFile(doc.path)
       await refresh()
     } catch (err) {
       setError((err as Error).message)
@@ -378,6 +391,13 @@ export function Dashboard(): JSX.Element {
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right">
                         <div className="flex justify-end gap-1">
+                          <button
+                            title="Duplicate"
+                            onClick={() => void handleDuplicate(doc)}
+                            className="rounded-md p-2 text-gray-400 hover:bg-slate-200 hover:text-blue-600 dark:hover:bg-gray-600 dark:hover:text-blue-400"
+                          >
+                            <Copy className="h-[18px] w-[18px]" />
+                          </button>
                           <button
                             title="Rename"
                             onClick={() => {

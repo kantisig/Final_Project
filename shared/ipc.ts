@@ -19,6 +19,7 @@ export const IPC = {
   CreateDocument: 'fs:createDocument',
   RenameDocument: 'fs:renameDocument',
   DeleteDocument: 'fs:deleteDocument',
+  DuplicateFile: 'fs:duplicateFile',
   OpenPath: 'shell:openPath',
   ChooseWorkspaceDir: 'dialog:chooseWorkspaceDir',
   WatchWorkspace: 'ws:watch',

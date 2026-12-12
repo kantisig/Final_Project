@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
+  Copy,
   File,
   FilePlus,
   FileText,
@@ -122,6 +123,17 @@ function FileTree(): JSX.Element {
     await refresh()
   }
 
+  const handleDuplicate = async (node: FileNode): Promise<void> => {
+    try {
+      const newPath = await window.api.duplicateFile(node.path)
+      await refresh()
+      const content = await window.api.readFile(newPath)
+      useAppStore.getState().openFile(newPath, content)
+    } catch (err) {
+      useAppStore.getState().showNotice(`Duplicate failed: ${(err as Error).message}`)
+    }
+  }
+
   const renderNode = (node: FileNode, depth: number): JSX.Element => {
     const isFolder = node.type === 'folder'
     const isExpanded = expanded.has(node.path)
@@ -183,6 +195,17 @@ function FileTree(): JSX.Element {
                 }}
               >
                 <Star className={`h-3.5 w-3.5 ${isMain ? 'fill-amber-400 text-amber-500' : 'text-gray-400 hover:text-amber-500'}`} />
+              </button>
+            )}
+            {!isFolder && isTexFile(node.path) && (
+              <button
+                title="Duplicate file"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void handleDuplicate(node)
+                }}
+              >
+                <Copy className="h-3.5 w-3.5 text-gray-400 hover:text-blue-500" />
               </button>
             )}
             <button
