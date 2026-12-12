@@ -47,7 +47,9 @@ function buildArgs(engine: Engine, mainName: string, binaries: Binaries): string
 
 export function compile(opts: CompileOptions): Promise<CompileResult> {
   const started = Date.now()
-  const projectDir = opts.projectDir
+  // Always run the compiler with `cwd` set to the active `.tex` file's parent
+  // directory, so `.build/` output and relative `assets/` paths resolve there.
+  const projectDir = opts.projectDir || path.dirname(opts.mainFile)
   const buildDir = path.join(projectDir, '.build')
   fs.mkdirSync(buildDir, { recursive: true })
 

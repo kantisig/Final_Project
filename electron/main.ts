@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
 import path from 'path'
+import fs from 'fs'
 import { pathToFileURL } from 'url'
 import { IPC } from '@shared/ipc'
 import type { AppSettings, CompileOptions, MenuAction, ProjectInfo } from '@shared/types'
@@ -10,6 +11,44 @@ import { synctexEdit, synctexView } from './services/synctex'
 import { loadSettings, saveSettings } from './services/settings'
 
 let mainWindow: BrowserWindow | null = null
+
+// Workspace directory watcher — notifies the renderer (debounced) so external
+// `.tex` files dropped into the workspace are picked up automatically.
+let workspaceWatcher: fs.FSWatcher | null = null
+let workspaceDebounce: NodeJS.Timeout | null = null
+
+function stopWorkspaceWatch(): void {
+  if (workspaceWatcher) {
+    try {
+      workspaceWatcher.close()
+    } catch {
+      /* ignore */
+    }
+    workspaceWatcher = null
+  }
+  if (workspaceDebounce) {
+    clearTimeout(workspaceDebounce)
+    workspaceDebounce = null
+  }
+}
+
+function watchWorkspace(configured?: string): void {
+  stopWorkspaceWatch()
+  const dir = fsService.resolveWorkspaceDir(configured)
+  try {
+    workspaceWatcher = fs.watch(dir, { recursive: true }, () => {
+      if (workspaceDebounce) clearTimeout(workspaceDebounce)
+      workspaceDebounce = setTimeout(() => {
+        mainWindow?.webContents.send(IPC.WorkspaceChanged)
+      }, 400)
+    })
+    workspaceWatcher.on('error', () => {
+      /* ignore watcher errors — window-focus refresh is the fallback */
+    })
+  } catch {
+    /* ignore — fs.watch is a best-effort convenience */
+  }
+}
 
 // A custom `app://` protocol is used in production (instead of `file://`) so
 // that web Workers, module scripts, and fetch behave like a normal web origin.
@@ -178,6 +217,22 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC.OpenPath, async (_e, p: string) => {
     const err = await shell.openPath(p)
     return err === ''
+  })
+  ipcMain.handle(IPC.ChooseWorkspaceDir, async (): Promise<string | null> => {
+    const result = await dialog.showOpenDialog({
+      title: 'Choose Workspace Folder',
+      properties: ['openDirectory', 'createDirectory']
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  })
+  ipcMain.handle(IPC.WatchWorkspace, (_e, dir?: string) => {
+    watchWorkspace(dir)
+    return true
+  })
+  ipcMain.handle(IPC.StopWorkspaceWatch, () => {
+    stopWorkspaceWatch()
+    return true
   })
 
   ipcMain.handle(IPC.Compile, (_e, opts: CompileOptions) => compile(opts))

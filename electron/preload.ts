@@ -26,6 +26,9 @@ const api: Api = {
   renameDocument: (path, newName) => ipcRenderer.invoke(IPC.RenameDocument, path, newName),
   deleteDocument: (path) => ipcRenderer.invoke(IPC.DeleteDocument, path),
   openPath: (path) => ipcRenderer.invoke(IPC.OpenPath, path),
+  chooseWorkspaceDir: () => ipcRenderer.invoke(IPC.ChooseWorkspaceDir),
+  watchWorkspace: (dir) => ipcRenderer.invoke(IPC.WatchWorkspace, dir),
+  stopWorkspaceWatch: () => ipcRenderer.invoke(IPC.StopWorkspaceWatch),
 
   // --- compilation --------------------------------------------------------
   compile: (opts: CompileOptions) => ipcRenderer.invoke(IPC.Compile, opts),
@@ -54,6 +57,11 @@ const api: Api = {
     const listener = (_event: unknown, dir: string): void => cb(dir)
     ipcRenderer.on(IPC.ProjectOpened, listener)
     return () => ipcRenderer.removeListener(IPC.ProjectOpened, listener)
+  },
+  onWorkspaceChanged: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on(IPC.WorkspaceChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.WorkspaceChanged, listener)
   },
 
   // --- misc ---------------------------------------------------------------

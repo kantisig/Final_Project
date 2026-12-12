@@ -36,9 +36,9 @@ export function PdfViewerPane(): JSX.Element {
   const effScale = useMemo(() => {
     if (fitWidth && pageDims.length > 0 && containerWidth > 0) {
       const maxW = Math.max(...pageDims.map((d) => d.w))
-      return Math.max(0.1, (containerWidth - 32) / maxW)
+      return Math.max(0.25, (containerWidth - 32) / maxW)
     }
-    return scale
+    return Math.max(0.25, scale)
   }, [fitWidth, scale, pageDims, containerWidth])
 
   // Load (and reload) the PDF document, preserving scroll position for no-flicker updates.
@@ -68,7 +68,7 @@ export function PdfViewerPane(): JSX.Element {
         for (let n = 1; n <= d.numPages; n += 1) {
           const page = await d.getPage(n)
           pageCacheRef.current.set(n, page)
-          const vp = page.getViewport({ scale: 1 })
+          const vp = page.getViewport({ scale: 1, rotation: page.rotate || 0 })
           dims.push({ w: vp.width, h: vp.height })
         }
         if (cancelled) return
@@ -99,17 +99,23 @@ export function PdfViewerPane(): JSX.Element {
     const page = pageCacheRef.current.get(n)
     const canvas = pageCanvasRef.current[n]
     if (!page || !canvas) return
-    const key = `${n}@${Math.round(s * 100)}`
+    // Guard against a non-positive scale (e.g. before the split pane has been
+    // measured), which would invert the Y-axis and render the page upside down.
+    if (!s || !Number.isFinite(s) || s <= 0) return
+    const safeScale = Math.max(0.25, s)
+    const key = `${n}@${Math.round(safeScale * 100)}`
     if (renderedRef.current.has(key)) return
     const dpr = window.devicePixelRatio || 1
-    const viewport = page.getViewport({ scale: s })
-    canvas.width = Math.floor(viewport.width * dpr)
-    canvas.height = Math.floor(viewport.height * dpr)
-    canvas.style.width = `${Math.floor(viewport.width)}px`
-    canvas.style.height = `${Math.floor(viewport.height)}px`
+    const viewport = page.getViewport({ scale: safeScale, rotation: page.rotate || 0 })
+    canvas.width = Math.max(1, Math.floor(viewport.width * dpr))
+    canvas.height = Math.max(1, Math.floor(viewport.height * dpr))
+    canvas.style.width = `${Math.max(1, Math.floor(viewport.width))}px`
+    canvas.style.height = `${Math.max(1, Math.floor(viewport.height))}px`
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     try {
+      // Reset the 2D transform before rendering so a stale transform never leaks in.
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
       await page.render({
         canvasContext: ctx,
         viewport,
@@ -142,7 +148,7 @@ export function PdfViewerPane(): JSX.Element {
   }, [computeVisible, renderPage, effScale])
 
   useEffect(() => {
-    if (!doc || pageDims.length === 0) return
+    if (!doc || pageDims.length === 0 || containerWidth <= 0) return
     renderVisible()
     if (restoreScrollRef.current !== null && containerRef.current) {
       const target = restoreScrollRef.current
@@ -153,7 +159,7 @@ export function PdfViewerPane(): JSX.Element {
         el.scrollTop = Math.max(0, Math.min(target, el.scrollHeight - el.clientHeight))
       })
     }
-  }, [doc, pageDims, effScale, renderVisible])
+  }, [doc, pageDims, effScale, renderVisible, containerWidth])
 
   const onScroll = useCallback((): void => {
     renderVisible()

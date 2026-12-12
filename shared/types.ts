@@ -158,6 +158,9 @@ export interface Api {
   renameDocument(path: string, newName: string): Promise<{ newPath: string }>
   deleteDocument(path: string): Promise<void>
   openPath(path: string): Promise<boolean>
+  chooseWorkspaceDir(): Promise<string | null>
+  watchWorkspace(dir?: string): Promise<boolean>
+  stopWorkspaceWatch(): Promise<boolean>
 
   // --- compilation --------------------------------------------------------
   compile(opts: CompileOptions): Promise<CompileResult>
@@ -178,6 +181,7 @@ export interface Api {
   // --- events -------------------------------------------------------------
   onMenuAction(cb: (action: MenuAction) => void): () => void
   onProjectOpened(cb: (dir: string) => void): () => void
+  onWorkspaceChanged(cb: () => void): () => void
 
   // --- misc ---------------------------------------------------------------
   getPathForFile(file: unknown): string

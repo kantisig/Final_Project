@@ -5,6 +5,7 @@ import {
   ArrowUpDown,
   FilePlus,
   FileText,
+  Folder,
   FolderOpen,
   Pencil,
   RefreshCw,
@@ -64,6 +65,24 @@ export function Dashboard(): JSX.Element {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  // Refresh when the main process detects workspace changes (external .tex files).
+  useEffect(() => {
+    const off = window.api.onWorkspaceChanged(() => void refresh())
+    return off
+  }, [refresh])
+
+  // Also refresh when the window regains focus (covers files copied from outside).
+  useEffect(() => {
+    const onFocus = (): void => void refresh()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [refresh])
+
+  const chooseWorkspace = async (): Promise<void> => {
+    const dir = await window.api.chooseWorkspaceDir()
+    if (dir) useAppStore.getState().setWorkspaceDir(dir)
+  }
 
   const toggleSort = (key: SortKey): void => {
     if (key === sortKey) {
@@ -179,6 +198,14 @@ export function Dashboard(): JSX.Element {
           >
             <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-500" />
             <span className="truncate font-mono">{listing?.workspaceDir ?? 'Loading…'}</span>
+          </button>
+          <button
+            onClick={() => void chooseWorkspace()}
+            title="Choose a different workspace folder"
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-gray-300 px-2.5 text-xs font-medium text-gray-700 hover:bg-slate-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            <Folder className="h-3.5 w-3.5" />
+            Change Folder
           </button>
 
           <div className="flex-1" />

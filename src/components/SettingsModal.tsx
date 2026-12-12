@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, Loader2, X } from 'lucide-react'
+import { Check, FolderOpen, Loader2, X } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
 import type { Engine, ThemeName } from '@shared/types'
 
@@ -60,6 +60,11 @@ export function SettingsModal(): JSX.Element | null {
     setTheme(theme)
     setWorkspaceDir(workspaceDir.trim())
     setOpen(false)
+  }
+
+  const chooseWorkspace = async (): Promise<void> => {
+    const dir = await window.api.chooseWorkspaceDir()
+    if (dir) setWorkspaceDirLocal(dir)
   }
 
   const field = (
@@ -130,6 +135,14 @@ export function SettingsModal(): JSX.Element | null {
                   placeholder={defaultWorkspaceDir || 'Documents\\LaTeX-Workspace'}
                   className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 py-1.5 font-mono text-xs outline-none focus:border-blue-500 dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
                 />
+                <button
+                  onClick={() => void chooseWorkspace()}
+                  title="Choose a folder"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-300 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  Browse…
+                </button>
                 <button
                   onClick={() => setWorkspaceDirLocal('')}
                   title="Use the default location"

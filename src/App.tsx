@@ -34,6 +34,7 @@ export default function App(): JSX.Element {
   const setSettings = useAppStore((s) => s.setSettings)
   const setPrintModalOpen = useAppStore((s) => s.setPrintModalOpen)
   const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen)
+  const workspaceDir = useAppStore((s) => s.settings.workspaceDir)
 
   const [sidebarWidth, setSidebarWidth] = useState(260)
   const [pdfWidth, setPdfWidth] = useState(560)
@@ -50,6 +51,25 @@ export default function App(): JSX.Element {
       .then(setSettings)
       .catch(() => {})
   }, [setSettings])
+
+  // Watch the workspace directory so external `.tex` files show up automatically.
+  useEffect(() => {
+    void window.api.watchWorkspace(workspaceDir)
+    return () => {
+      void window.api.stopWorkspaceWatch()
+    }
+  }, [workspaceDir])
+
+  // When the workspace changes, refresh the File Explorer tree for the open project.
+  useEffect(() => {
+    const off = window.api.onWorkspaceChanged(() => {
+      const st = useAppStore.getState()
+      if (st.projectDir) {
+        void window.api.readTree(st.projectDir).then((tree) => useAppStore.getState().setTree(tree))
+      }
+    })
+    return off
+  }, [])
 
   // Handle native application menu actions.
   useEffect(() => {
