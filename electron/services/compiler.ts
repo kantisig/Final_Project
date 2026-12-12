@@ -1,0 +1,223 @@
+import { spawn } from 'child_process'
+import fs from 'fs'
+import path from 'path'
+import type { Binaries, CompileOptions, CompileResult, CompilerTestResult, Engine, LogEntry } from '@shared/types'
+
+function resolveBinary(engine: Engine, binaries: Binaries): string {
+  const custom = (binaries?.[engine] ?? '').trim()
+  return custom || engine
+}
+
+function buildArgs(engine: Engine, mainName: string): string[] {
+  if (engine === 'latexmk') {
+    // latexmk drives xelatex and isolates output with its own `-outdir` flag.
+    return [
+      '-synctex=1',
+      '-interaction=nonstopmode',
+      '-file-line-error',
+      '-pdf',
+      '-xelatex',
+      '-outdir=.build',
+      mainName
+    ]
+  }
+  return ['-interaction=nonstopmode', '-synctex=1', '-file-line-error', '-output-directory=.build', mainName]
+}
+
+export function compile(opts: CompileOptions): Promise<CompileResult> {
+  const started = Date.now()
+  const projectDir = opts.projectDir
+  const buildDir = path.join(projectDir, '.build')
+  fs.mkdirSync(buildDir, { recursive: true })
+
+  const mainName = path.basename(opts.mainFile)
+  const engine = resolveBinary(opts.engine, opts.binaries)
+  const args = buildArgs(opts.engine, mainName)
+
+  return new Promise<CompileResult>((resolve) => {
+    let child
+    try {
+      child = spawn(engine, args, { cwd: projectDir, windowsHide: true })
+    } catch (err) {
+      const rawLog = `Failed to start "${engine}": ${(err as Error).message}`
+      resolve({
+        success: false,
+        pdfPath: undefined,
+        log: [{ type: 'error', message: rawLog, raw: rawLog }],
+        rawLog,
+        durationMs: Date.now() - started,
+        exitCode: null
+      })
+      return
+    }
+
+    let stdout = ''
+    let stderr = ''
+    child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()))
+    child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()))
+
+    child.on('error', (err: Error) => {
+      const rawLog = `Failed to spawn "${engine}": ${err.message}. Make sure a TeX distribution (TeX Live / MiKTeX) is installed and on your PATH, or configure a custom binary path in Settings.`
+      resolve({
+        success: false,
+        pdfPath: undefined,
+        log: [{ type: 'error', message: rawLog, raw: rawLog }],
+        rawLog,
+        durationMs: Date.now() - started,
+        exitCode: null
+      })
+    })
+
+    child.on('close', (code: number | null) => {
+      const logName = mainName.replace(/\.tex$/i, '.log')
+      const logPath = path.join(buildDir, logName)
+      const logContent = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : ''
+      const rawLog = [stdout, stderr, logContent ? `\n--- ${logName} ---\n${logContent}` : '']
+        .filter((s) => s.trim())
+        .join('\n')
+      const pdfPath = path.join(buildDir, mainName.replace(/\.tex$/i, '.pdf'))
+      const success = code === 0 && fs.existsSync(pdfPath)
+      resolve({
+        success,
+        pdfPath: success ? pdfPath : undefined,
+        log: parseLog(stdout + '\n' + stderr, logContent, projectDir),
+        rawLog,
+        durationMs: Date.now() - started,
+        exitCode: code
+      })
+    })
+  })
+}
+
+export function testCompiler(binary: string): Promise<CompilerTestResult> {
+  return new Promise((resolve) => {
+    const cmd = binary.trim()
+    if (!cmd) {
+      resolve({ ok: false, message: 'No binary path specified.' })
+      return
+    }
+    let child
+    try {
+      child = spawn(cmd, ['--version'], { windowsHide: true })
+    } catch (err) {
+      resolve({ ok: false, message: `Failed to start: ${(err as Error).message}` })
+      return
+    }
+    let out = ''
+    child.stdout?.on('data', (d: Buffer) => (out += d.toString()))
+    child.stderr?.on('data', (d: Buffer) => (out += d.toString()))
+    child.on('error', (err: Error) => resolve({ ok: false, message: `Failed to run: ${err.message}` }))
+    child.on('close', (code: number | null) => {
+      const firstLine = out.split(/\r?\n/).map((s) => s.trim()).find(Boolean)
+      if (code === 0) {
+        resolve({ ok: true, message: 'Compiler found.', version: firstLine })
+      } else {
+        resolve({ ok: false, message: `Exit code ${code ?? '?'}: ${firstLine ?? 'no output'}` })
+      }
+    })
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Log parsing
+// ---------------------------------------------------------------------------
+
+function cleanFile(file: string): string {
+  return file.replace(/^\(/, '').replace(/^\.\/+/, '').trim()
+}
+
+function extractLineNumber(line: string): number | undefined {
+  let m = line.match(/on input line (\d+)/)
+  if (m) return Number(m[1])
+  m = line.match(/at lines? (\d+)(?:--(\d+))?/)
+  if (m) return Number(m[1])
+  m = line.match(/lines? (\d+)(?:--(\d+))?/)
+  if (m) return Number(m[1])
+  return undefined
+}
+
+/** Best-effort tracking of the currently open source file from `(./file.tex` markers. */
+function updateFileStack(line: string, stack: string[]): void {
+  let i = 0
+  while (i < line.length) {
+    const ch = line[i]
+    if (ch === '(') {
+      let j = i + 1
+      let name = ''
+      while (j < line.length && !/[\s)]/.test(line[j])) {
+        name += line[j]
+        j += 1
+      }
+      if (/\.(tex|sty|cls|def|cfg|bib|bbl|aux)$/i.test(name)) {
+        stack.push(name.replace(/^\.\//, ''))
+      }
+      i = j
+    } else if (ch === ')') {
+      if (stack.length) stack.pop()
+      i += 1
+    } else {
+      i += 1
+    }
+  }
+}
+
+export function parseLog(stdoutStderr: string, logContent: string, _projectDir: string): LogEntry[] {
+  const entries: LogEntry[] = []
+  const lines = (stdoutStderr + '\n' + logContent).split(/\r?\n/)
+  const fileStack: string[] = []
+  const currentFile = (): string | undefined => fileStack[fileStack.length - 1]
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    updateFileStack(line, fileStack)
+
+    // `-file-line-error` output: ./file.tex:12: Undefined control sequence.
+    const fle = line.match(/^(?:\(\s*)?([^\s():]+\.[A-Za-z0-9]{1,8}):(\d+):\s*(.*)$/)
+    if (fle && /\.(tex|sty|cls|def|cfg|bib|bbl|aux|ltx)$/i.test(fle[1])) {
+      entries.push({
+        type: 'error',
+        file: cleanFile(fle[1]),
+        lineNumber: Number(fle[2]),
+        message: fle[3].trim(),
+        raw: line
+      })
+      continue
+    }
+
+    // Classic "!" error with a following `l.<num>` context line.
+    if (/^!\s/.test(line)) {
+      const message = line.replace(/^!\s*/, '').trim()
+      let lineNo: number | undefined
+      for (let k = i + 1; k < Math.min(i + 10, lines.length); k += 1) {
+        const m = lines[k].match(/^l\.(\d+)/)
+        if (m) {
+          lineNo = Number(m[1])
+          break
+        }
+      }
+      const file = currentFile()
+      entries.push({
+        type: 'error',
+        file: file ? cleanFile(file) : undefined,
+        lineNumber: lineNo,
+        message,
+        raw: line
+      })
+      continue
+    }
+
+    // Warnings.
+    if (/Warning:|Overfull|Underfull|Missing character|Token not allowed/i.test(line)) {
+      const file = currentFile()
+      entries.push({
+        type: 'warning',
+        file: file ? cleanFile(file) : undefined,
+        lineNumber: extractLineNumber(line),
+        message: line.trim(),
+        raw: line
+      })
+    }
+  }
+
+  return entries
+}
